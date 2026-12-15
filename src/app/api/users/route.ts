@@ -101,3 +101,51 @@ export async function POST(req: Request) {
 
   return NextResponse.json(user, { status: 201 });
 }
+
+const patchUserSchema = z.object({
+  id: z.string().min(1),
+  isActive: z.boolean().optional(),
+  roleTitle: z.string().min(2).optional(),
+  password: z.string().min(6).optional(),
+});
+
+export async function PATCH(req: Request) {
+  const gate = await requireToolPermission("directory", "ADMIN");
+  if (!gate.ok) return gate.response;
+
+  const body = await req.json().catch(() => null);
+  const parsed = patchUserSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
+  }
+
+  const target = await prisma.user.findUnique({ where: { id: parsed.data.id } });
+  if (!target) {
+    return NextResponse.json({ error: "الموظف غير موجود" }, { status: 404 });
+  }
+
+  const updated = await prisma.user.update({
+    where: { id: target.id },
+    data: {
+      ...(parsed.data.isActive !== undefined ? { isActive: parsed.data.isActive } : {}),
+      ...(parsed.data.roleTitle !== undefined ? { roleTitle: parsed.data.roleTitle } : {}),
+      ...(parsed.data.password ? { passwordHash: hashPassword(parsed.data.password) } : {}),
+    },
+  });
+
+  await logAudit({
+    projectId: gate.session.project.id,
+    userId: gate.session.user.id,
+    toolKey: "directory",
+    action: "UPDATE",
+    entityType: "User",
+    entityId: updated.id,
+    details: `تحديث بيانات/حالة الموظف "${updated.name}" (${updated.isActive ? "نشط" : "موقوف"})`,
+  });
+
+  return NextResponse.json({
+    id: updated.id,
+    isActive: updated.isActive,
+    roleTitle: updated.roleTitle,
+  });
+}

@@ -33,6 +33,13 @@ export async function POST(req: Request) {
     );
   }
 
+  if (!user.isActive) {
+    return NextResponse.json(
+      { error: "تم إيقاف صلاحية دخول هذا الموظف — تواصل مع م. محمود الامام" },
+      { status: 403 }
+    );
+  }
+
   const cookieStore = await cookies();
   cookieStore.set(ACTIVE_USER_COOKIE, signSessionValue(user.id), {
     httpOnly: true,

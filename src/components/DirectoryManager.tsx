@@ -38,6 +38,7 @@ interface UserItem {
   roleTitle: string;
   phone: string | null;
   isSystemAdmin: boolean;
+  isActive: boolean;
   company: {
     id: string;
     name: string;
@@ -96,6 +97,7 @@ export function DirectoryManager({
     email: "",
     roleTitle: "",
     phone: "",
+    password: "",
   });
 
   function showToast(type: "ok" | "err", text: string) {
@@ -198,6 +200,7 @@ export function DirectoryManager({
         roleTitle: data.roleTitle,
         phone: data.phone,
         isSystemAdmin: false,
+        isActive: true,
         company: data.company,
         permissions: defaultPerms,
       },
@@ -213,9 +216,32 @@ export function DirectoryManager({
       email: "",
       roleTitle: "",
       phone: "",
+      password: "",
     });
     setShowUserForm(false);
     showToast("ok", `تمت إضافة "${data.name}" بصلاحيات مبدئية None`);
+    router.refresh();
+  }
+
+  async function toggleUserActive(user: UserItem) {
+    const res = await fetch("/api/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: user.id, isActive: !user.isActive }),
+    });
+    if (!res.ok) {
+      showToast("err", "تعذر تحديث حالة الموظف");
+      return;
+    }
+    setUsers((prev) =>
+      prev.map((u) => (u.id === user.id ? { ...u, isActive: !u.isActive } : u))
+    );
+    showToast(
+      "ok",
+      !user.isActive
+        ? `تم تفعيل دخول "${user.name}"`
+        : `تم إيقاف دخول "${user.name}"`
+    );
     router.refresh();
   }
 
@@ -631,6 +657,15 @@ export function DirectoryManager({
                   }
                   className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
                 />
+                <input
+                  type="password"
+                  placeholder="كلمة مرور الدخول (افتراضي 123456)"
+                  value={userForm.password}
+                  onChange={(e) =>
+                    setUserForm({ ...userForm, password: e.target.value })
+                  }
+                  className="rounded-lg border border-slate-300 px-3 py-2 text-sm focus:border-amber-500 focus:outline-none"
+                />
               </div>
               <div className="flex justify-end gap-2">
                 <button
@@ -660,6 +695,7 @@ export function DirectoryManager({
                     <th className="px-4 py-3">الشركة</th>
                     <th className="px-4 py-3">البريد الإلكتروني</th>
                     <th className="px-4 py-3">ملخص الصلاحيات</th>
+                    {canEdit && <th className="px-4 py-3 text-center">حالة الدخول</th>}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -710,6 +746,27 @@ export function DirectoryManager({
                             </span>
                           </div>
                         </td>
+                        {canEdit && (
+                          <td className="px-4 py-3 text-center">
+                            {u.isSystemAdmin ? (
+                              <span className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800">
+                                نشط دائمًا
+                              </span>
+                            ) : (
+                              <button
+                                type="button"
+                                onClick={() => toggleUserActive(u)}
+                                className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold border transition ${
+                                  u.isActive
+                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200 hover:bg-rose-50 hover:text-rose-700"
+                                    : "bg-rose-50 text-rose-700 border-rose-200 hover:bg-emerald-50 hover:text-emerald-700"
+                                }`}
+                              >
+                                {u.isActive ? "نشط (إيقاف)" : "موقوف (تفعيل)"}
+                              </button>
+                            )}
+                          </td>
+                        )}
                       </tr>
                     );
                   })}

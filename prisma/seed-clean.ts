@@ -29,10 +29,10 @@ async function main() {
   const admin = await prisma.user.create({
     data: {
       companyId: company.id,
-      name: "م. أحمد الناغي",
-      email: "ahmed.admin@alnaghy-nicc.example",
+      name: "م. محمود الامام",
+      email: "mahmoud.elemam@alnaghy-nicc.example",
       passwordHash: hashPassword("123456"),
-      roleTitle: "مدير النظام",
+      roleTitle: "مدير النظام — الإدارة العليا",
       isSystemAdmin: true,
       isActive: true,
     },

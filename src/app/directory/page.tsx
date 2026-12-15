@@ -59,6 +59,7 @@ export default async function DirectoryPage() {
       roleTitle: u.roleTitle,
       phone: u.phone,
       isSystemAdmin: u.isSystemAdmin,
+      isActive: u.isActive,
       company: u.company,
       permissions: permMap,
     };
