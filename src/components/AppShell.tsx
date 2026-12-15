@@ -42,6 +42,7 @@ import {
 import type { SessionContext } from "@/lib/permissions";
 
 const ICON_MAP: Record<string, React.ComponentType<{ className?: string }>> = {
+  employees: UserCog,
   directory: Users,
   audit: History,
   drawings: FileSpreadsheet,

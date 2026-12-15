@@ -67,8 +67,19 @@ export const TOOL_CATEGORIES: { key: ToolCategory; label: string }[] = [
 
 export const TOOLS: ToolDefinition[] = [
   {
+    key: "employees",
+    label: "الموظفون والصلاحيات",
+    labelEn: "Employees & Access",
+    category: "core",
+    description: "إدارة الموظفين، كلمات المرور، تحليلات النشاط، وتحديد مين يدخل على إيه.",
+    route: "/employees",
+    phase: 1,
+    implemented: true,
+    storyHighlights: [],
+  },
+  {
     key: "directory",
-    label: "الدليل والصلاحيات",
+    label: "الدليل والشركات",
     labelEn: "Directory",
     category: "core",
     description: "إدارة الشركات (المالك، الاستشاري، الباطن)، المستخدمين، ومصفوفة الصلاحيات لكل أداة.",
