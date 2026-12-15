@@ -1,0 +1,33 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: alnaghy_nicc_db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: nicc_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ChangeMeStrongPassword123!}
+      POSTGRES_DB: alnaghy_nicc
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U nicc_admin -d alnaghy_nicc"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build: .
+    container_name: alnaghy_nicc_app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    environment:
+      DATABASE_URL: postgresql://nicc_admin:${POSTGRES_PASSWORD:-ChangeMeStrongPassword123!}@postgres:5432/alnaghy_nicc?schema=public
+      SESSION_SECRET: ${SESSION_SECRET:-ReplaceWith64CharRandomSecretInProduction}
+      NODE_ENV: production
+
+volumes:
+  pgdata:

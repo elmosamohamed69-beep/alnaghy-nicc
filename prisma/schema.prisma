@@ -1,0 +1,637 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// ============================================================
+// Phase 1: Core Platform (Project + Directory + Granular RBAC)
+// ============================================================
+
+model Project {
+  id          String   @id @default(cuid())
+  name        String
+  code        String   @unique
+  address     String
+  status      String   @default("ACTIVE") // PLANNING | ACTIVE | ON_HOLD | CLOSED
+  startDate   DateTime
+  endDate     DateTime
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  companies          Company[]
+  permissions        ToolPermission[]
+  auditLogs          AuditLog[]
+  drawings           Drawing[]
+  rfis               RFI[]
+  submittals         Submittal[]
+  dailyLogs          DailyLog[]
+  inspections        Inspection[]
+  punchItems         PunchItem[]
+  photos             Photo[]
+  meetings           Meeting[]
+  transmittals       Transmittal[]
+  specSections       SpecSection[]
+  scheduleTasks      ScheduleTask[]
+  costCodes          CostCode[]
+  budgetLines        BudgetLine[]
+  primeContractLines PrimeContractLine[]
+  commitments        Commitment[]
+  changeEvents       ChangeEvent[]
+  payApplications    PayApplication[]
+}
+
+model Company {
+  id        String   @id @default(cuid())
+  projectId String
+  name      String
+  type      String   // OWNER | CONSULTANT | GENERAL_CONTRACTOR | SUBCONTRACTOR
+  specialty String?
+  taxId     String?
+  crNumber  String?  // السجل التجاري
+  email     String?
+  phone     String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project     Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  users       User[]
+  submittals  Submittal[]
+  laborLogs   DailyLogLabor[]
+  commitments Commitment[]
+
+  @@index([projectId, type])
+}
+
+model User {
+  id            String   @id @default(cuid())
+  companyId     String
+  name          String
+  email         String   @unique
+  passwordHash  String?
+  roleTitle     String
+  phone         String?
+  isSystemAdmin Boolean  @default(false)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  company         Company                 @relation(fields: [companyId], references: [id], onDelete: Cascade)
+  permissions     ToolPermission[]
+  auditLogs       AuditLog[]
+  uploadedRevs    DrawingRevision[]
+  markups         DrawingMarkup[]
+  downloads       DrawingDownloadLog[]
+  rfisCreated     RFI[]                   @relation("RFICreator")
+  rfisBallInCourt RFI[]                   @relation("RFIBallInCourt")
+  rfiMessages     RFIMessage[]
+  submittalsBuilt Submittal[]             @relation("SubmittalCreator")
+  submittalsBall  Submittal[]             @relation("SubmittalBallInCourt")
+  submittalSteps  SubmittalWorkflowStep[]
+
+  @@index([companyId])
+}
+
+model ToolPermission {
+  id        String   @id @default(cuid())
+  projectId String
+  userId    String
+  toolKey   String
+  level     String   @default("NONE") // NONE | READ_ONLY | STANDARD | ADMIN
+  updatedAt DateTime @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, userId, toolKey])
+  @@index([projectId, userId])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  projectId  String
+  userId     String?
+  toolKey    String
+  action     String   // CREATE | UPDATE | DELETE | PERMISSION_CHANGE
+  entityType String
+  entityId   String?
+  details    String
+  createdAt  DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User?   @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([projectId, createdAt])
+  @@index([projectId, toolKey])
+}
+
+// ============================================================
+// Phase 2: Drawings (Revisions, Markups, Downloads)
+// ============================================================
+
+model Drawing {
+  id         String   @id @default(cuid())
+  projectId  String
+  number     String
+  title      String
+  discipline String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  project   Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  revisions DrawingRevision[]
+  rfis      RFI[]
+
+  @@unique([projectId, number])
+  @@index([projectId, discipline])
+}
+
+model DrawingRevision {
+  id            String   @id @default(cuid())
+  drawingId     String
+  revisionNo    String
+  revisionIndex Int
+  isCurrent     Boolean  @default(true)
+  status        String   @default("CURRENT") // CURRENT | ARCHIVED
+  fileName      String
+  fileUrl       String?
+  fileSize      Int      @default(0)
+  notes         String?
+  issuedDate    DateTime @default(now())
+  uploadedById  String?
+  createdAt     DateTime @default(now())
+
+  drawing    Drawing              @relation(fields: [drawingId], references: [id], onDelete: Cascade)
+  uploadedBy User?                @relation(fields: [uploadedById], references: [id], onDelete: SetNull)
+  markups    DrawingMarkup[]
+  downloads  DrawingDownloadLog[]
+
+  @@index([drawingId, isCurrent])
+}
+
+model DrawingMarkup {
+  id          String   @id @default(cuid())
+  revisionId  String
+  x           Float
+  y           Float
+  width       Float    @default(14)
+  height      Float    @default(10)
+  type        String   @default("CLOUD")
+  note        String
+  linkedType  String?  // RFI | PHOTO | PUNCH_ITEM
+  linkedRef   String?
+  color       String   @default("#ef4444")
+  createdById String?
+  createdAt   DateTime @default(now())
+
+  revision  DrawingRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  createdBy User?           @relation(fields: [createdById], references: [id], onDelete: SetNull)
+
+  @@index([revisionId])
+}
+
+model DrawingDownloadLog {
+  id           String   @id @default(cuid())
+  revisionId   String
+  userId       String?
+  withMarkups  Boolean  @default(false)
+  downloadedAt DateTime @default(now())
+
+  revision DrawingRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+  user     User?           @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([revisionId, downloadedAt])
+}
+
+// ============================================================
+// Phase 3: RFIs & Submittals
+// ============================================================
+
+model RFI {
+  id                     String    @id @default(cuid())
+  projectId              String
+  number                 String
+  title                  String
+  question               String
+  officialAnswer         String?
+  priority               String    @default("NORMAL")
+  status                 String    @default("DRAFT")
+  dueDate                DateTime
+  answeredAt             DateTime?
+  closedAt               DateTime?
+  drawingId              String?
+  markupRef              String?
+  costImpact             Boolean   @default(false)
+  scheduleImpact         Boolean   @default(false)
+  convertedToChangeEvent Boolean   @default(false)
+  createdById            String?
+  ballInCourtId          String?
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  project     Project      @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  drawing     Drawing?     @relation(fields: [drawingId], references: [id], onDelete: SetNull)
+  createdBy   User?        @relation("RFICreator", fields: [createdById], references: [id], onDelete: SetNull)
+  ballInCourt User?        @relation("RFIBallInCourt", fields: [ballInCourtId], references: [id], onDelete: SetNull)
+  messages    RFIMessage[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model RFIMessage {
+  id        String   @id @default(cuid())
+  rfiId     String
+  authorId  String?
+  eventType String
+  body      String
+  createdAt DateTime @default(now())
+
+  rfi    RFI   @relation(fields: [rfiId], references: [id], onDelete: Cascade)
+  author User? @relation(fields: [authorId], references: [id], onDelete: SetNull)
+
+  @@index([rfiId, createdAt])
+}
+
+model Submittal {
+  id                 String   @id @default(cuid())
+  projectId          String
+  number             String
+  specSection        String
+  specSectionId      String?
+  title              String
+  type               String
+  status             String   @default("DRAFT")
+  currentRevisionNo  String   @default("Rev 1")
+  subcontractorId    String?
+  createdById        String?
+  ballInCourtId      String?
+  requiredOnSiteDate DateTime
+  reviewDays         Int      @default(14)
+  fabricationDays    Int      @default(30)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  project       Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  spec          SpecSection?            @relation(fields: [specSectionId], references: [id], onDelete: SetNull)
+  subcontractor Company?                @relation(fields: [subcontractorId], references: [id], onDelete: SetNull)
+  createdBy     User?                   @relation("SubmittalCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  ballInCourt   User?                   @relation("SubmittalBallInCourt", fields: [ballInCourtId], references: [id], onDelete: SetNull)
+  revisions     SubmittalRevision[]
+  workflowSteps SubmittalWorkflowStep[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model SubmittalRevision {
+  id          String   @id @default(cuid())
+  submittalId String
+  revisionNo  String
+  revIndex    Int
+  fileName    String
+  notes       String?
+  outcome     String   @default("PENDING")
+  submittedAt DateTime @default(now())
+
+  submittal Submittal @relation(fields: [submittalId], references: [id], onDelete: Cascade)
+
+  @@index([submittalId, revIndex])
+}
+
+model SubmittalWorkflowStep {
+  id          String    @id @default(cuid())
+  submittalId String
+  stepOrder   Int
+  roleLabel   String
+  reviewerId  String?
+  status      String    @default("PENDING")
+  comment     String?
+  decidedAt   DateTime?
+
+  submittal Submittal @relation(fields: [submittalId], references: [id], onDelete: Cascade)
+  reviewer  User?     @relation(fields: [reviewerId], references: [id], onDelete: SetNull)
+
+  @@index([submittalId, stepOrder])
+}
+
+// ============================================================
+// Phase 4: Field Tools, Specifications & Schedule (Normalized & Relational)
+// ============================================================
+
+model DailyLog {
+  id           String    @id @default(cuid())
+  projectId    String
+  logDate      DateTime
+  weather      String
+  temperature  String
+  workSummary  String
+  equipment    String?
+  visitors     String?
+  incidents    String?
+  laborNotes   String
+  totalWorkers Int       @default(0)
+  status       String    @default("OPEN")
+  signedByName String?
+  signedAt     DateTime?
+  createdAt    DateTime  @default(now())
+
+  project      Project         @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  laborEntries DailyLogLabor[]
+
+  @@index([projectId, logDate])
+}
+
+model DailyLogLabor {
+  id          String  @id @default(cuid())
+  dailyLogId  String
+  companyId   String?
+  tradeName   String  // نجارة، حدادة، تكييف، كهرباء
+  workerCount Int     @default(0)
+  hoursWorked Float   @default(8)
+
+  dailyLog DailyLog @relation(fields: [dailyLogId], references: [id], onDelete: Cascade)
+  company  Company? @relation(fields: [companyId], references: [id], onDelete: SetNull)
+
+  @@index([dailyLogId])
+}
+
+model Inspection {
+  id            String           @id @default(cuid())
+  projectId     String
+  number        String
+  title         String
+  location      String
+  category      String
+  status        String           @default("IN_PROGRESS")
+  inspectedAt   DateTime         @default(now())
+  inspectorName String?
+
+  project Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items   InspectionItem[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model InspectionItem {
+  id           String  @id @default(cuid())
+  inspectionId String
+  label        String
+  result       String  @default("PENDING")
+  note         String?
+  photoRef     String?
+
+  inspection Inspection @relation(fields: [inspectionId], references: [id], onDelete: Cascade)
+
+  @@index([inspectionId])
+}
+
+model PunchItem {
+  id             String    @id @default(cuid())
+  projectId      String
+  number         String
+  title          String
+  location       String
+  assignedTo     String
+  dueDate        DateTime
+  status         String    @default("OPEN")
+  priority       String    @default("NORMAL")
+  repairPhotoRef String?
+  closedAt       DateTime?
+  createdAt      DateTime  @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model Photo {
+  id          String   @id @default(cuid())
+  projectId   String
+  album       String
+  title       String
+  location    String
+  drawingRef  String?
+  takenAt     DateTime @default(now())
+  accentColor String   @default("#0ea5e9")
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId, album])
+}
+
+model Meeting {
+  id        String              @id @default(cuid())
+  projectId String
+  number    String
+  title     String
+  date      DateTime
+  location  String
+  attendees String
+  minutes   String
+
+  project Project             @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  items   MeetingActionItem[]
+
+  @@unique([projectId, number])
+  @@index([projectId, date])
+}
+
+model MeetingActionItem {
+  id        String   @id @default(cuid())
+  meetingId String
+  task      String
+  owner     String
+  dueDate   DateTime
+  done      Boolean  @default(false)
+
+  meeting Meeting @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+
+  @@index([meetingId])
+}
+
+model Transmittal {
+  id          String   @id @default(cuid())
+  projectId   String
+  number      String
+  subject     String
+  fromCompany String
+  toCompany   String
+  contents    String
+  status      String   @default("SENT")
+  sentAt      DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, number])
+  @@index([projectId])
+}
+
+model SpecSection {
+  id        String @id @default(cuid())
+  projectId String
+  code      String
+  division  String
+  title     String
+  summary   String
+
+  project    Project     @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  submittals Submittal[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model ScheduleTask {
+  id         String   @id @default(cuid())
+  projectId  String
+  wbs        String
+  name       String
+  phase      String
+  startDate  DateTime
+  endDate    DateTime
+  plannedPct Int      @default(0)
+  actualPct  Int      @default(0)
+  isCritical Boolean  @default(false)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, wbs])
+  @@index([projectId])
+}
+
+// ============================================================
+// Phase 5: Financials (CostCode Master + Budget + SOV + Commitments + CE/CO + PayApps)
+// ============================================================
+
+model CostCode {
+  id        String  @id @default(cuid())
+  projectId String
+  code      String  // e.g. 03-100
+  division  String  // e.g. 03 - خرسانات
+  name      String
+
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  budgetLines BudgetLine[]
+  commitments Commitment[]
+
+  @@unique([projectId, code])
+  @@index([projectId])
+}
+
+model BudgetLine {
+  id             String  @id @default(cuid())
+  projectId      String
+  costCodeId     String?
+  costCode       String
+  description    String
+  originalBudget Float
+  approvedCos    Float   @default(0)
+  committedCost  Float   @default(0)
+  actualCost     Float   @default(0)
+
+  project    Project   @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  costMaster CostCode? @relation(fields: [costCodeId], references: [id], onDelete: SetNull)
+
+  @@unique([projectId, costCode])
+  @@index([projectId])
+}
+
+model PrimeContractLine {
+  id          String @id @default(cuid())
+  projectId   String
+  itemCode    String
+  description String
+  unit        String
+  quantity    Float
+  unitPrice   Float
+  approvedCos Float  @default(0)
+  billedPct   Float  @default(0)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, itemCode])
+  @@index([projectId])
+}
+
+model Commitment {
+  id            String  @id @default(cuid())
+  projectId     String
+  companyId     String?
+  costCodeId    String?
+  number        String
+  vendorName    String
+  specialty     String
+  costCode      String
+  originalValue Float
+  approvedCos   Float   @default(0)
+  retainagePct  Float   @default(10)
+  status        String  @default("ACTIVE")
+
+  project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  company         Company?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
+  costMaster      CostCode?        @relation(fields: [costCodeId], references: [id], onDelete: SetNull)
+  payApplications PayApplication[]
+
+  @@unique([projectId, number])
+  @@index([projectId])
+}
+
+model ChangeEvent {
+  id            String    @id @default(cuid())
+  projectId     String
+  number        String
+  title         String
+  source        String
+  sourceRef     String?
+  costCode      String
+  estimatedCost Float
+  status        String    @default("EVENT")
+  createdAt     DateTime  @default(now())
+  approvedAt    DateTime?
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model PayApplication {
+  id             String   @id @default(cuid())
+  projectId      String
+  commitmentId   String?
+  number         String
+  vendorName     String
+  periodLabel    String
+  workCompleted  Float
+  retainagePct   Float    @default(10)
+  previouslyPaid Float    @default(0)
+  status         String   @default("DRAFT")
+  createdAt      DateTime @default(now())
+
+  project    Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  commitment Commitment?          @relation(fields: [commitmentId], references: [id], onDelete: SetNull)
+  lines      PayApplicationLine[]
+
+  @@unique([projectId, number])
+  @@index([projectId, status])
+}
+
+model PayApplicationLine {
+  id               String @id @default(cuid())
+  payApplicationId String
+  description      String
+  scheduledValue   Float
+  completedPct     Float  @default(0)
+  thisPeriodAmount Float  @default(0)
+
+  payApplication PayApplication @relation(fields: [payApplicationId], references: [id], onDelete: Cascade)
+
+  @@index([payApplicationId])
+}
