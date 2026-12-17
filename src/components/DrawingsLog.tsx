@@ -24,6 +24,7 @@ import {
   getDisciplineMeta,
   parseTitleBlockFromFilename,
 } from "@/lib/drawings";
+import { uploadProjectFile } from "@/lib/upload";
 import { PermissionLevel } from "@/lib/tools";
 
 interface RevisionSummary {
@@ -33,6 +34,9 @@ interface RevisionSummary {
   isCurrent: boolean;
   status: string;
   fileName: string;
+  fileUrl: string | null;
+  dwgFileName: string | null;
+  dwgFileUrl: string | null;
   fileSize: number;
   notes: string | null;
   issuedDate: string;
@@ -67,7 +71,11 @@ export function DrawingsLog({
   const [search, setSearch] = useState("");
   const [showUploadModal, setShowUploadModal] = useState(false);
   const [reviewItems, setReviewItems] = useState<
-    (ExtractedTitleBlock & { notes: string })[]
+    (ExtractedTitleBlock & {
+      notes: string;
+      pdfFile?: File | null;
+      dwgFile?: File | null;
+    })[]
   >([]);
   const [submitting, setSubmitting] = useState(false);
   const [toast, setToast] = useState<{ type: "ok" | "err"; text: string } | null>(
@@ -109,11 +117,41 @@ export function DrawingsLog({
 
   function handleFilesSelected(files: FileList | null) {
     if (!files || files.length === 0) return;
-    const parsed = Array.from(files).map((f) => ({
-      ...parseTitleBlockFromFilename(f.name, f.size),
-      notes: "",
-    }));
-    setReviewItems((prev) => [...prev, ...parsed]);
+    const grouped = new Map<
+      string,
+      ExtractedTitleBlock & {
+        notes: string;
+        pdfFile?: File | null;
+        dwgFile?: File | null;
+      }
+    >();
+
+    for (const f of Array.from(files)) {
+      const isDwg = f.name.toLowerCase().endsWith(".dwg");
+      const parsed = parseTitleBlockFromFilename(
+        f.name.replace(/\.dwg$/i, ".pdf"),
+        f.size
+      );
+      const key = parsed.number.toUpperCase();
+      const existing = grouped.get(key);
+      if (existing) {
+        if (isDwg) existing.dwgFile = f;
+        else {
+          existing.pdfFile = f;
+          existing.fileName = f.name;
+          existing.fileSize = f.size;
+        }
+      } else {
+        grouped.set(key, {
+          ...parsed,
+          fileName: f.name,
+          notes: "",
+          pdfFile: isDwg ? null : f,
+          dwgFile: isDwg ? f : null,
+        });
+      }
+    }
+    setReviewItems((prev) => [...prev, ...Array.from(grouped.values())]);
   }
 
   function loadDemoBatch() {
@@ -134,7 +172,13 @@ export function DrawingsLog({
 
   function updateReviewItem(
     idx: number,
-    patch: Partial<ExtractedTitleBlock & { notes: string }>
+    patch: Partial<
+      ExtractedTitleBlock & {
+        notes: string;
+        pdfFile?: File | null;
+        dwgFile?: File | null;
+      }
+    >
   ) {
     setReviewItems((prev) =>
       prev.map((item, i) => (i === idx ? { ...item, ...patch } : item))
@@ -145,20 +189,44 @@ export function DrawingsLog({
     if (reviewItems.length === 0) return;
     setSubmitting(true);
     try {
+      const uploadedItems = [];
+      for (const item of reviewItems) {
+        let fileUrl: string | null = null;
+        let fileName = item.fileName;
+        let fileSize = item.fileSize;
+        let dwgFileUrl: string | null = null;
+        let dwgFileName: string | null = item.dwgFile?.name ?? null;
+
+        if (item.pdfFile) {
+          const meta = await uploadProjectFile(item.pdfFile);
+          fileUrl = meta.url;
+          fileName = meta.fileName;
+          fileSize = meta.size;
+        }
+        if (item.dwgFile) {
+          const metaDwg = await uploadProjectFile(item.dwgFile);
+          dwgFileUrl = metaDwg.url;
+          dwgFileName = metaDwg.fileName;
+        }
+
+        uploadedItems.push({
+          number: item.number,
+          title: item.title,
+          discipline: item.discipline,
+          revisionNo: item.revisionNo,
+          fileName,
+          fileUrl,
+          dwgFileName,
+          dwgFileUrl,
+          fileSize,
+          notes: item.notes,
+        });
+      }
+
       const res = await fetch("/api/drawings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          items: reviewItems.map((item) => ({
-            number: item.number,
-            title: item.title,
-            discipline: item.discipline,
-            revisionNo: item.revisionNo,
-            fileName: item.fileName,
-            fileSize: item.fileSize,
-            notes: item.notes,
-          })),
-        }),
+        body: JSON.stringify({ items: uploadedItems }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -357,8 +425,27 @@ export function DrawingsLog({
                           {drawing.title}
                         </Link>
                         {current && (
-                          <div className="mt-0.5 text-[11px] font-mono text-slate-400">
-                            {current.fileName}
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px] font-mono">
+                            {current.fileUrl ? (
+                              <a
+                                href={current.fileUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="rounded bg-rose-50 px-1.5 py-0.5 font-bold text-rose-700 border border-rose-200 hover:bg-rose-100"
+                              >
+                                PDF: {current.fileName}
+                              </a>
+                            ) : (
+                              <span className="text-slate-400">{current.fileName}</span>
+                            )}
+                            {current.dwgFileUrl && (
+                              <a
+                                href={`${current.dwgFileUrl}?download=1`}
+                                className="rounded bg-sky-50 px-1.5 py-0.5 font-bold text-sky-700 border border-sky-200 hover:bg-sky-100"
+                              >
+                                DWG: {current.dwgFileName}
+                              </a>
+                            )}
                           </div>
                         )}
                       </td>
@@ -448,13 +535,13 @@ export function DrawingsLog({
               <div className="flex flex-col items-center justify-center gap-3 rounded-2xl border-2 border-dashed border-slate-300 bg-slate-50 p-6 text-center">
                 <Upload className="h-8 w-8 text-amber-600" />
                 <div className="text-sm font-bold text-slate-800">
-                  اختر ملف PDF واحد أو حزمة كاملة من اللوحات
+                  اختر ملفات PDF أو DWG (يمكن رفع الاثنين تحت نفس رقم اللوحة)
                 </div>
                 <div className="flex flex-wrap justify-center gap-2.5">
                   <input
                     ref={fileInputRef}
                     type="file"
-                    accept=".pdf,application/pdf"
+                    accept=".pdf,.dwg,application/pdf"
                     multiple
                     className="hidden"
                     onChange={(e) => handleFilesSelected(e.target.files)}
@@ -464,7 +551,30 @@ export function DrawingsLog({
                     onClick={() => fileInputRef.current?.click()}
                     className="rounded-lg bg-slate-900 px-4 py-2 text-xs font-bold text-white hover:bg-slate-800"
                   >
-                    اختيار ملفات PDF
+                    اختيار ملفات PDF / DWG
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setReviewItems((prev) => [
+                        ...prev,
+                        {
+                          fileName: "Drawing.pdf",
+                          fileSize: 0,
+                          number: String(initialDrawings.length + prev.length + 1),
+                          title: "لوحة جديدة",
+                          discipline: "ARCHITECTURAL",
+                          revisionNo: "Rev 0",
+                          confidence: "high",
+                          notes: "",
+                          pdfFile: null,
+                          dwgFile: null,
+                        },
+                      ])
+                    }
+                    className="rounded-lg border border-slate-300 bg-white px-4 py-2 text-xs font-bold text-slate-800 hover:bg-slate-100"
+                  >
+                    + إضافة لوحة يدويًا (رقم 1، 2...)
                   </button>
                   <button
                     type="button"
@@ -472,7 +582,7 @@ export function DrawingsLog({
                     className="inline-flex items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 py-2 text-xs font-bold text-amber-900 hover:bg-amber-100"
                   >
                     <Sparkles className="h-3.5 w-3.5" />
-                    تجربة حزمة جاهزة (تتضمن A-101 Rev 2)
+                    تجربة حزمة جاهزة
                   </button>
                 </div>
               </div>
@@ -596,18 +706,53 @@ export function DrawingsLog({
                                 ))}
                               </select>
                             </div>
-                            <div className="md:col-span-3">
-                              <label className="mb-1 block text-[11px] font-bold text-slate-600">
-                                ملاحظات الإصدار (اختياري)
+                            <div className="md:col-span-2">
+                              <label className="mb-1 block text-[11px] font-bold text-rose-700">
+                                ملف PDF
                               </label>
                               <input
+                                type="file"
+                                accept=".pdf,application/pdf"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0] ?? null;
+                                  if (f) {
+                                    updateReviewItem(idx, {
+                                      pdfFile: f,
+                                      fileName: f.name,
+                                      fileSize: f.size,
+                                    });
+                                  }
+                                }}
+                                className="w-full rounded-lg border border-slate-300 px-2 py-1 text-[11px]"
+                              />
+                            </div>
+                            <div className="md:col-span-2">
+                              <label className="mb-1 block text-[11px] font-bold text-sky-700">
+                                ملف DWG (أوتوكاد)
+                              </label>
+                              <input
+                                type="file"
+                                accept=".dwg"
+                                onChange={(e) => {
+                                  const f = e.target.files?.[0] ?? null;
+                                  if (f) updateReviewItem(idx, { dwgFile: f });
+                                }}
+                                className="w-full rounded-lg border border-slate-300 px-2 py-1 text-[11px]"
+                              />
+                            </div>
+                            <div className="md:col-span-4">
+                              <label className="mb-1 block text-[11px] font-bold text-slate-600">
+                                تقرير اللوحة / الملاحظات
+                              </label>
+                              <textarea
+                                rows={2}
                                 value={item.notes}
                                 onChange={(e) =>
                                   updateReviewItem(idx, {
                                     notes: e.target.value,
                                   })
                                 }
-                                placeholder="مثال: تحديث أبعاد العمود C4 بعد الـ RFI..."
+                                placeholder="اكتب التقرير الفني الذي تم عمله في هذه اللوحة..."
                                 className="w-full rounded-lg border border-slate-300 px-2.5 py-1.5 text-xs focus:border-amber-500 focus:outline-none"
                               />
                             </div>

@@ -17,17 +17,24 @@ import {
   getSubmittalStatusMeta,
   getSubmittalTypeLabel,
 } from "@/lib/workflows";
+import { uploadProjectFile } from "@/lib/upload";
 import { PermissionLevel } from "@/lib/tools";
 
 interface SubmittalItem {
   id: string;
   number: string;
+  category: string;
+  referenceCode: string | null;
+  location: string | null;
+  attachmentCount: number;
+  currentStageLabel: string;
   specSection: string;
   title: string;
   type: string;
   status: string;
   currentRevisionNo: string;
   subcontractorName: string;
+  createdByName: string;
   ballInCourtName: string | null;
   requiredOnSiteDate: string;
   reviewDays: number;
@@ -37,6 +44,7 @@ interface SubmittalItem {
     revisionNo: string;
     revIndex: number;
     fileName: string;
+    fileUrl: string | null;
     notes: string | null;
     outcome: string;
     submittedAt: string;
@@ -66,17 +74,25 @@ export function SubmittalsManager({
   currentLevel: PermissionLevel;
 }) {
   const router = useRouter();
+  const [categoryFilter, setCategoryFilter] = useState("ALL");
   const [selectedId, setSelectedId] = useState<string | null>(
     initialSubmittals[0]?.id ?? null
   );
   const [decisionComment, setDecisionComment] = useState("");
   const [resubmitFile, setResubmitFile] = useState("");
+  const [resubmitUpload, setResubmitUpload] = useState<File | null>(null);
   const [resubmitNotes, setResubmitNotes] = useState("");
   const [showCreate, setShowCreate] = useState(false);
+  const [subUploadFile, setSubUploadFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [form, setForm] = useState({
+    category: "SUBMITTAL" as "SUBMITTAL" | "IR" | "QUALITY_CONTROL",
+    referenceCode: "",
+    location: "",
+    attachmentCount: 1,
+    currentStageLabel: "عند الاستشاري",
     specSection: "23 64 00",
     title: "",
     type: "PRODUCT_DATA",
@@ -91,9 +107,14 @@ export function SubmittalsManager({
     reviewerIds: users.slice(0, 2).map((u) => u.id),
   });
 
+  const filteredSubmittals =
+    categoryFilter === "ALL"
+      ? initialSubmittals
+      : initialSubmittals.filter((s) => s.category === categoryFilter);
+
   const active =
-    initialSubmittals.find((s) => s.id === selectedId) ??
-    initialSubmittals[0] ??
+    filteredSubmittals.find((s) => s.id === selectedId) ??
+    filteredSubmittals[0] ??
     null;
 
   const approvedCount = initialSubmittals.filter(
@@ -147,15 +168,24 @@ export function SubmittalsManager({
 
   async function handleResubmit(e: React.FormEvent, subId: string) {
     e.preventDefault();
-    if (!resubmitFile.trim()) return;
+    if (!resubmitFile.trim() && !resubmitUpload) return;
     setBusy(true);
     try {
+      let fileName = resubmitFile;
+      let fileUrl: string | null = null;
+      if (resubmitUpload) {
+        const meta = await uploadProjectFile(resubmitUpload);
+        fileName = meta.fileName;
+        fileUrl = meta.url;
+      }
+
       const res = await fetch(`/api/submittals/${subId}/workflow`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           mode: "RESUBMIT",
-          fileName: resubmitFile,
+          fileName,
+          fileUrl,
           notes: resubmitNotes,
         }),
       });
@@ -165,6 +195,7 @@ export function SubmittalsManager({
         return;
       }
       setResubmitFile("");
+      setResubmitUpload(null);
       setResubmitNotes("");
       notify(`تم إنشاء الإصدار الجديد ${data.revisionNo} وإعادة فتح سلسلة الموافقات.`);
       router.refresh();
@@ -177,10 +208,22 @@ export function SubmittalsManager({
     e.preventDefault();
     setBusy(true);
     try {
+      let fileUrl: string | null = null;
+      let fileName = form.fileName;
+      if (subUploadFile) {
+        const meta = await uploadProjectFile(subUploadFile);
+        fileUrl = meta.url;
+        fileName = meta.fileName;
+      }
+
       const res = await fetch("/api/submittals", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          fileName,
+          fileUrl,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -188,13 +231,24 @@ export function SubmittalsManager({
         return;
       }
       setShowCreate(false);
-      setForm({ ...form, title: "", notes: "" });
+      setSubUploadFile(null);
+      setForm({ ...form, title: "", notes: "", referenceCode: "", location: "" });
       setSelectedId(data.id);
       notify(`تم إنشاء ${data.number} وإرساله لسلسلة الموافقين.`);
       router.refresh();
     } finally {
       setBusy(false);
     }
+  }
+
+  async function updateStage(subId: string, currentStageLabel: string) {
+    await fetch(`/api/submittals/${subId}/workflow`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ mode: "STAGE", currentStageLabel }),
+    });
+    notify(`تم تحديث المرحلة الحالية إلى "${currentStageLabel}"`);
+    router.refresh();
   }
 
   return (
@@ -263,11 +317,34 @@ export function SubmittalsManager({
         </div>
       </div>
 
+      {/* Category Filter Tabs (Submittals / IR / Quality Control) */}
+      <div className="flex flex-wrap gap-2">
+        {[
+          { key: "ALL", label: `الكل (${initialSubmittals.length})` },
+          { key: "SUBMITTAL", label: "Submittals (اعتمادات)" },
+          { key: "IR", label: "IR (طلبات فحص)" },
+          { key: "QUALITY_CONTROL", label: "Quality Control (ضبط الجودة)" },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            onClick={() => setCategoryFilter(tab.key)}
+            className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+              categoryFilter === tab.key
+                ? "bg-[#0B314A] text-white"
+                : "border border-slate-200 bg-white text-slate-600 hover:bg-slate-50"
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       {/* Register + Workflow Detail */}
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-5">
         {/* Submittal Register List */}
         <div className="space-y-2.5 xl:col-span-2">
-          {initialSubmittals.map((s) => {
+          {filteredSubmittals.map((s) => {
             const st = getSubmittalStatusMeta(s.status);
             const mustSubmitBy = computeRequiredSubmitDate(
               s.requiredOnSiteDate,
@@ -346,9 +423,43 @@ export function SubmittalsManager({
                   {active.title}
                 </h2>
                 <p className="mt-0.5 text-xs text-slate-500">
-                  مقدم من: <strong>{active.subcontractorName}</strong> • النوع:{" "}
+                  المهندس المنشئ: <strong>{active.createdByName}</strong> • مقدم من:{" "}
+                  <strong>{active.subcontractorName}</strong> • النوع:{" "}
                   <strong>{getSubmittalTypeLabel(active.type)}</strong>
                 </p>
+                <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px]">
+                  {active.referenceCode && (
+                    <span className="rounded bg-slate-100 px-2 py-0.5 font-mono font-bold text-slate-700">
+                      مرجع: {active.referenceCode}
+                    </span>
+                  )}
+                  {active.location && (
+                    <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                      المكان: {active.location}
+                    </span>
+                  )}
+                  <span className="rounded bg-slate-100 px-2 py-0.5 font-semibold text-slate-700">
+                    المرفقات: {active.attachmentCount}
+                  </span>
+                  {canAct ? (
+                    <select
+                      value={active.currentStageLabel}
+                      onChange={(e) => updateStage(active.id, e.target.value)}
+                      className="rounded-lg border border-amber-300 bg-amber-50 px-2 py-0.5 text-[11px] font-bold text-amber-900"
+                    >
+                      <option value="عند المقاول">عند المقاول</option>
+                      <option value="عند الاستشاري">عند الاستشاري</option>
+                      <option value="عند المالك">عند المالك</option>
+                      <option value="معتمد — انتهى">معتمد — انتهى</option>
+                      <option value="مطلوب تعديل">مطلوب تعديل</option>
+                      <option value="مرفوض">مرفوض</option>
+                    </select>
+                  ) : (
+                    <span className="rounded bg-amber-50 px-2 py-0.5 font-bold text-amber-900 border border-amber-200">
+                      المرحلة: {active.currentStageLabel}
+                    </span>
+                  )}
+                </div>
               </div>
 
               {/* Lead Time Calculator Strip */}
@@ -555,9 +666,20 @@ export function SubmittalsManager({
                           {r.revisionNo}
                         </span>
                         <span className="mx-2 text-slate-300">|</span>
-                        <span className="font-mono text-slate-600">
-                          {r.fileName}
-                        </span>
+                        {r.fileUrl ? (
+                          <a
+                            href={r.fileUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="font-mono font-bold text-rose-700 underline hover:text-rose-800"
+                          >
+                            عرض/فتح الملف: {r.fileName}
+                          </a>
+                        ) : (
+                          <span className="font-mono text-slate-600">
+                            {r.fileName}
+                          </span>
+                        )}
                         {r.notes && (
                           <div className="mt-0.5 text-[11px] text-slate-500">
                             {r.notes}
@@ -601,6 +723,70 @@ export function SubmittalsManager({
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
               <div>
                 <label className="mb-1 block text-xs font-bold text-slate-700">
+                  التصنيف (Submittal / IR / QC) *
+                </label>
+                <select
+                  value={form.category}
+                  onChange={(e) =>
+                    setForm({
+                      ...form,
+                      category: e.target.value as
+                        | "SUBMITTAL"
+                        | "IR"
+                        | "QUALITY_CONTROL",
+                    })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-bold"
+                >
+                  <option value="SUBMITTAL">Submittal (اعتماد مواد/رسومات)</option>
+                  <option value="IR">IR (طلب فحص واستلام أعمال)</option>
+                  <option value="QUALITY_CONTROL">Quality Control (ضبط الجودة)</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  المرجع (Reference Code)
+                </label>
+                <input
+                  value={form.referenceCode}
+                  onChange={(e) =>
+                    setForm({ ...form, referenceCode: e.target.value })
+                  }
+                  placeholder="مثال: REF-STR-014"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  المكان / الدور في الموقع
+                </label>
+                <input
+                  value={form.location}
+                  onChange={(e) =>
+                    setForm({ ...form, location: e.target.value })
+                  }
+                  placeholder="مثال: الدور الثالث — البهو الشرقي"
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  المرحلة الحالية / موجود عند مين؟
+                </label>
+                <select
+                  value={form.currentStageLabel}
+                  onChange={(e) =>
+                    setForm({ ...form, currentStageLabel: e.target.value })
+                  }
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                >
+                  <option value="عند المقاول">عند المقاول</option>
+                  <option value="عند الاستشاري">عند الاستشاري</option>
+                  <option value="عند المالك">عند المالك</option>
+                </select>
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
                   قسم المواصفات (Spec Section) *
                 </label>
                 <input
@@ -641,14 +827,33 @@ export function SubmittalsManager({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs font-bold text-slate-700">
-                  ملف المرفق (PDF) *
+                <label className="mb-1 block text-xs font-bold text-rose-700">
+                  رفع ملف الاعتماد (PDF / صورة) *
                 </label>
                 <input
-                  required
-                  value={form.fileName}
+                  type="file"
+                  accept=".pdf,image/*,.doc,.docx,.xls,.xlsx"
+                  onChange={(e) => {
+                    const f = e.target.files?.[0] ?? null;
+                    setSubUploadFile(f);
+                    if (f) setForm({ ...form, fileName: f.name });
+                  }}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-slate-700">
+                  عدد المرفقات
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={form.attachmentCount}
                   onChange={(e) =>
-                    setForm({ ...form, fileName: e.target.value })
+                    setForm({
+                      ...form,
+                      attachmentCount: parseInt(e.target.value || "1", 10),
+                    })
                   }
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
                 />

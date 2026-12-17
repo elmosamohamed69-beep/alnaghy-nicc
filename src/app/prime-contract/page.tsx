@@ -18,14 +18,22 @@ export default async function PrimeContractPage() {
     );
   }
 
-  const lines = await prisma.primeContractLine.findMany({
-    where: { projectId: session.project.id },
-    orderBy: { itemCode: "asc" },
-  });
+  const [lines, project] = await Promise.all([
+    prisma.primeContractLine.findMany({
+      where: { projectId: session.project.id },
+      orderBy: { itemCode: "asc" },
+    }),
+    prisma.project.findUnique({
+      where: { id: session.project.id },
+      select: { contractFileName: true, contractFileUrl: true },
+    }),
+  ]);
 
   return (
     <PrimeContractClient
       lines={lines}
+      contractFileName={project?.contractFileName ?? null}
+      contractFileUrl={project?.contractFileUrl ?? null}
       canEdit={hasPermission(session.permissions, "prime_contract", "STANDARD")}
       canDelete={hasPermission(session.permissions, "prime_contract", "ADMIN")}
     />

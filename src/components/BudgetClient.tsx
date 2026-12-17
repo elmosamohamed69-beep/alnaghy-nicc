@@ -1,8 +1,19 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Wallet, Plus, Pencil, Trash2, CheckCircle2, AlertCircle, X } from "lucide-react";
+import * as XLSX from "xlsx";
+import {
+  Wallet,
+  Plus,
+  Pencil,
+  Trash2,
+  CheckCircle2,
+  AlertCircle,
+  X,
+  Upload,
+  BarChart3,
+} from "lucide-react";
 import { formatCurrency } from "@/lib/tools";
 
 interface BudgetLineDto {
@@ -25,6 +36,7 @@ export function BudgetClient({
   canDelete: boolean;
 }) {
   const router = useRouter();
+  const excelRef = useRef<HTMLInputElement | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<BudgetLineDto | null>(null);
   const [busy, setBusy] = useState(false);
@@ -111,6 +123,64 @@ export function BudgetClient({
     }
   }
 
+  async function handleExcelImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setBusy(true);
+    try {
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: "array" });
+      const sheet = wb.Sheets[wb.SheetNames[0]];
+      const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+
+      const items = rows
+        .map((r, idx) => {
+          const vals = Object.values(r);
+          const costCode = String(
+            r["Cost Code"] ?? r.costCode ?? r["كود"] ?? r["كود التكلفة"] ?? `BOQ-${String(idx + 1).padStart(2, "0")}`
+          ).trim();
+          const description = String(
+            r.Description ?? r.description ?? r["البند"] ?? r["الوصف"] ?? vals[1] ?? `بند مقايسة ${idx + 1}`
+          ).trim();
+          const qty = Number(r.Quantity ?? r.qty ?? r["الكمية"] ?? 1) || 1;
+          const rate = Number(r.Rate ?? r["الفئة"] ?? r["سعر الوحدة"] ?? 0) || 0;
+          const rawTotal = Number(
+            r.Budget ?? r.Total ?? r.originalBudget ?? r["الإجمالي"] ?? r["الميزانية"] ?? r["القيمة"] ?? 0
+          );
+          const originalBudget = rawTotal > 0 ? rawTotal : qty * rate;
+          const committedCost = Number(r.Committed ?? r["المرتبط"] ?? 0) || 0;
+          const actualCost = Number(r.Actual ?? r["الفعلي"] ?? r["المصروف"] ?? 0) || 0;
+
+          return {
+            costCode,
+            description,
+            originalBudget,
+            committedCost,
+            actualCost,
+          };
+        })
+        .filter((item) => item.description.length > 0);
+
+      if (items.length === 0) {
+        notify("err", "لم يتم العثور على بنود صالحة في ملف الإكسيل.");
+        return;
+      }
+
+      const res = await fetch("/api/budget", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ items }),
+      });
+      if (res.ok) {
+        notify("ok", `تم استيراد المقايسة (${items.length} بند) وتجهيز الرسوم البيانية تلقائيًا.`);
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
+      if (excelRef.current) excelRef.current.value = "";
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -124,14 +194,32 @@ export function BudgetClient({
           </p>
         </div>
         {canEdit && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400"
-          >
-            <Plus className="h-4 w-4" />
-            إضافة بند ميزانية
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={excelRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={handleExcelImport}
+            />
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => excelRef.current?.click()}
+              className="inline-flex items-center gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-4 py-2.5 text-sm font-bold text-emerald-900 hover:bg-emerald-100"
+            >
+              <Upload className="h-4 w-4" />
+              استيراد المقايسة (Excel)
+            </button>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" />
+              إضافة بند ميزانية
+            </button>
+          </div>
         )}
       </div>
 
@@ -178,6 +266,46 @@ export function BudgetClient({
           </div>
         </div>
       </div>
+
+      {/* Budget Visual Charts */}
+      {lines.length > 0 && (
+        <div className="rounded-2xl border border-slate-200 bg-white p-5 space-y-3">
+          <h2 className="flex items-center gap-2 text-sm font-extrabold text-slate-900">
+            <BarChart3 className="h-4 w-4 text-amber-600" />
+            تحليل الميزانية والمصروف الفعلي حسب البند (Charts)
+          </h2>
+          <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+            {lines.slice(0, 6).map((l) => {
+              const rev = Math.max(l.originalBudget + l.approvedCos, 1);
+              const actualPct = Math.min(100, Math.round((l.actualCost / rev) * 100));
+              const commPct = Math.min(100, Math.round((l.committedCost / rev) * 100));
+              return (
+                <div
+                  key={l.id}
+                  className="rounded-xl border border-slate-100 bg-slate-50 p-3 text-xs space-y-1.5"
+                >
+                  <div className="flex justify-between font-bold">
+                    <span className="text-slate-800 truncate">
+                      {l.costCode} — {l.description}
+                    </span>
+                    <span className="font-mono text-emerald-700">{actualPct}% مصروف</span>
+                  </div>
+                  <div className="h-2.5 w-full overflow-hidden rounded-full bg-slate-200 relative">
+                    <div
+                      style={{ width: `${commPct}%` }}
+                      className="absolute inset-y-0 right-0 bg-sky-300"
+                    />
+                    <div
+                      style={{ width: `${actualPct}%` }}
+                      className="absolute inset-y-0 right-0 bg-[#F39200]"
+                    />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       <div className="overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
         <div className="overflow-x-auto">

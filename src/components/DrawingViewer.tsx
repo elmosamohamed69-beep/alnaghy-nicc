@@ -51,6 +51,9 @@ interface RevisionItem {
   isCurrent: boolean;
   status: string;
   fileName: string;
+  fileUrl?: string | null;
+  dwgFileName?: string | null;
+  dwgFileUrl?: string | null;
   notes: string | null;
   issuedDate: string;
   uploadedByName: string;
@@ -641,6 +644,25 @@ export function DrawingViewer({
 
         {/* Download Buttons */}
         <div className="flex flex-wrap items-center gap-2">
+          {activeRev.fileUrl && (
+            <a
+              href={activeRev.fileUrl}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700"
+            >
+              فتح ملف PDF المرفوع
+            </a>
+          )}
+          {activeRev.dwgFileUrl && (
+            <a
+              href={`${activeRev.dwgFileUrl}?download=1`}
+              className="inline-flex items-center gap-1.5 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-sky-700"
+            >
+              <Download className="h-3.5 w-3.5" />
+              تنزيل DWG ({activeRev.dwgFileName})
+            </a>
+          )}
           <button
             type="button"
             onClick={() => handleDownload(false)}

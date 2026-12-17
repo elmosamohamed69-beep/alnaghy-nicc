@@ -5,7 +5,7 @@ import { requireToolPermission } from "@/lib/permissions";
 import { logAudit } from "@/lib/audit";
 
 const confirmItemSchema = z.object({
-  number: z.string().min(2, "رقم اللوحة مطلوب"),
+  number: z.string().min(1, "رقم اللوحة مطلوب"),
   title: z.string().min(2, "عنوان اللوحة مطلوب"),
   discipline: z.enum([
     "ARCHITECTURAL",
@@ -16,6 +16,9 @@ const confirmItemSchema = z.object({
   ]),
   revisionNo: z.string().min(1, "رقم الإصدار مطلوب"),
   fileName: z.string().min(1),
+  fileUrl: z.string().optional().nullable(),
+  dwgFileName: z.string().optional().nullable(),
+  dwgFileUrl: z.string().optional().nullable(),
   fileSize: z.number().int().min(0).default(0),
   notes: z.string().optional(),
 });
@@ -118,6 +121,9 @@ export async function POST(req: Request) {
           isCurrent: true,
           status: "CURRENT",
           fileName: item.fileName,
+          fileUrl: item.fileUrl || null,
+          dwgFileName: item.dwgFileName || null,
+          dwgFileUrl: item.dwgFileUrl || null,
           fileSize: item.fileSize,
           notes: item.notes || "إصدار أول بعد مراجعة Title Block.",
           uploadedById: userId,
@@ -147,6 +153,9 @@ export async function POST(req: Request) {
           isCurrent: true,
           status: "CURRENT",
           fileName: item.fileName,
+          fileUrl: item.fileUrl || null,
+          dwgFileName: item.dwgFileName || null,
+          dwgFileUrl: item.dwgFileUrl || null,
           fileSize: item.fileSize,
           notes:
             item.notes ||

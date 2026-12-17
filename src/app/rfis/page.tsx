@@ -58,6 +58,8 @@ export default async function RfisPage() {
     dueDate: r.dueDate.toISOString(),
     drawing: r.drawing,
     markupRef: r.markupRef,
+    attachmentName: r.attachmentName,
+    attachmentUrl: r.attachmentUrl,
     costImpact: r.costImpact,
     scheduleImpact: r.scheduleImpact,
     convertedToChangeEvent: r.convertedToChangeEvent,

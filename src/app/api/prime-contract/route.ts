@@ -27,6 +27,46 @@ export async function POST(req: Request) {
   if (!gate.ok) return gate.response;
 
   const body = await req.json().catch(() => null);
+  const projectId = gate.session.project.id;
+
+  // Bulk Excel SOV import
+  if (Array.isArray(body?.items)) {
+    const bulk = z.object({ items: z.array(createSchema).min(1) }).safeParse(body);
+    if (!bulk.success) {
+      return NextResponse.json({ error: "بيانات جدول الكميات غير صالحة" }, { status: 400 });
+    }
+    for (const item of bulk.data.items) {
+      await prisma.primeContractLine.upsert({
+        where: { projectId_itemCode: { projectId, itemCode: item.itemCode.trim() } },
+        update: {
+          description: item.description.trim(),
+          unit: item.unit.trim(),
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          billedPct: item.billedPct,
+        },
+        create: {
+          projectId,
+          itemCode: item.itemCode.trim(),
+          description: item.description.trim(),
+          unit: item.unit.trim(),
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          billedPct: item.billedPct,
+        },
+      });
+    }
+    await logAudit({
+      projectId,
+      userId: gate.session.user.id,
+      toolKey: "prime_contract",
+      action: "CREATE",
+      entityType: "PrimeContractSOV",
+      details: `استيراد ${bulk.data.items.length} بند لجدول الكميات (SOV) من Excel.`,
+    });
+    return NextResponse.json({ count: bulk.data.items.length }, { status: 201 });
+  }
+
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -37,13 +77,13 @@ export async function POST(req: Request) {
 
   const line = await prisma.primeContractLine.create({
     data: {
-      projectId: gate.session.project.id,
+      projectId,
       ...parsed.data,
     },
   });
 
   await logAudit({
-    projectId: gate.session.project.id,
+    projectId,
     userId: gate.session.user.id,
     toolKey: "prime_contract",
     action: "CREATE",
@@ -53,6 +93,35 @@ export async function POST(req: Request) {
   });
 
   return NextResponse.json(line, { status: 201 });
+}
+
+export async function PUT(req: Request) {
+  const gate = await requireToolPermission("prime_contract", "STANDARD");
+  if (!gate.ok) return gate.response;
+
+  const { contractFileName, contractFileUrl } = await req.json().catch(() => ({}));
+  if (!contractFileName || !contractFileUrl) {
+    return NextResponse.json({ error: "ملف العقد مطلوب" }, { status: 400 });
+  }
+
+  const updated = await prisma.project.update({
+    where: { id: gate.session.project.id },
+    data: { contractFileName, contractFileUrl },
+  });
+
+  await logAudit({
+    projectId: gate.session.project.id,
+    userId: gate.session.user.id,
+    toolKey: "prime_contract",
+    action: "UPDATE",
+    entityType: "PrimeContractFile",
+    details: `تم رفع ملف العقد الرئيسي الكامل: "${contractFileName}"`,
+  });
+
+  return NextResponse.json({
+    contractFileName: updated.contractFileName,
+    contractFileUrl: updated.contractFileUrl,
+  });
 }
 
 export async function PATCH(req: Request) {

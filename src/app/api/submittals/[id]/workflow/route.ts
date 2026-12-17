@@ -19,7 +19,12 @@ const workflowActionSchema = z.discriminatedUnion("mode", [
   z.object({
     mode: z.literal("RESUBMIT"),
     fileName: z.string().min(2, "اسم ملف الإصدار الجديد مطلوب"),
+    fileUrl: z.string().optional().nullable(),
     notes: z.string().optional(),
+  }),
+  z.object({
+    mode: z.literal("STAGE"),
+    currentStageLabel: z.string().min(2),
   }),
 ]);
 
@@ -49,6 +54,14 @@ export async function POST(
       { error: parsed.error.issues[0]?.message ?? "بيانات غير صالحة" },
       { status: 400 }
     );
+  }
+
+  if (parsed.data.mode === "STAGE") {
+    await prisma.submittal.update({
+      where: { id: sub.id },
+      data: { currentStageLabel: parsed.data.currentStageLabel },
+    });
+    return NextResponse.json({ ok: true });
   }
 
   if (parsed.data.mode === "DECIDE") {
@@ -129,6 +142,7 @@ export async function POST(
       revisionNo: nextRevNo,
       revIndex: nextRevIndex,
       fileName: parsed.data.fileName.trim(),
+      fileUrl: parsed.data.fileUrl || null,
       notes: parsed.data.notes?.trim() || "إعادة تقديم بعد تنفيذ الملاحظات.",
       outcome: "PENDING",
     },

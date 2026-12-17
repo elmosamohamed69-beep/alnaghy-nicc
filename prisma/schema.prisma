@@ -18,10 +18,12 @@ model Project {
   code        String   @unique
   address     String
   status      String   @default("ACTIVE") // PLANNING | ACTIVE | ON_HOLD | CLOSED
-  startDate   DateTime
-  endDate     DateTime
-  description String?
-  createdAt   DateTime @default(now())
+  startDate        DateTime
+  endDate          DateTime
+  description      String?
+  contractFileName String?
+  contractFileUrl  String?
+  createdAt        DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   companies          Company[]
@@ -44,6 +46,21 @@ model Project {
   commitments        Commitment[]
   changeEvents       ChangeEvent[]
   payApplications    PayApplication[]
+  storedFiles        StoredFile[]
+}
+
+model StoredFile {
+  id        String   @id @default(cuid())
+  projectId String
+  fileName  String
+  mimeType  String
+  size      Int
+  data      Bytes
+  createdAt DateTime @default(now())
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@index([projectId])
 }
 
 model Company {
@@ -160,6 +177,8 @@ model DrawingRevision {
   status        String   @default("CURRENT") // CURRENT | ARCHIVED
   fileName      String
   fileUrl       String?
+  dwgFileName   String?
+  dwgFileUrl    String?
   fileSize      Int      @default(0)
   notes         String?
   issuedDate    DateTime @default(now())
@@ -226,6 +245,8 @@ model RFI {
   closedAt               DateTime?
   drawingId              String?
   markupRef              String?
+  attachmentName         String?
+  attachmentUrl          String?
   costImpact             Boolean   @default(false)
   scheduleImpact         Boolean   @default(false)
   convertedToChangeEvent Boolean   @default(false)
@@ -262,11 +283,16 @@ model Submittal {
   id                 String   @id @default(cuid())
   projectId          String
   number             String
+  category           String   @default("SUBMITTAL") // SUBMITTAL | IR | QUALITY_CONTROL
+  referenceCode      String?
+  location           String?
+  attachmentCount    Int      @default(1)
   specSection        String
   specSectionId      String?
   title              String
   type               String
   status             String   @default("DRAFT")
+  currentStageLabel  String   @default("عند المقاول")
   currentRevisionNo  String   @default("Rev 1")
   subcontractorId    String?
   createdById        String?
@@ -295,6 +321,7 @@ model SubmittalRevision {
   revisionNo  String
   revIndex    Int
   fileName    String
+  fileUrl     String?
   notes       String?
   outcome     String   @default("PENDING")
   submittedAt DateTime @default(now())

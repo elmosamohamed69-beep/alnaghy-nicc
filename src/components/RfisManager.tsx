@@ -21,6 +21,7 @@ import {
   getRfiPriorityMeta,
   getRfiStatusMeta,
 } from "@/lib/workflows";
+import { uploadProjectFile } from "@/lib/upload";
 import { PermissionLevel } from "@/lib/tools";
 
 interface RfiItem {
@@ -34,6 +35,8 @@ interface RfiItem {
   dueDate: string;
   drawing: { id: string; number: string; title: string } | null;
   markupRef: string | null;
+  attachmentName: string | null;
+  attachmentUrl: string | null;
   costImpact: boolean;
   scheduleImpact: boolean;
   convertedToChangeEvent: boolean;
@@ -70,6 +73,7 @@ export function RfisManager({
   const [showCreate, setShowCreate] = useState(false);
   const [actionText, setActionText] = useState("");
   const [targetUserId, setTargetUserId] = useState(users[0]?.id ?? "");
+  const [rfiPdfFile, setRfiPdfFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -112,10 +116,22 @@ export function RfisManager({
     e.preventDefault();
     setBusy(true);
     try {
+      let attachmentName: string | null = null;
+      let attachmentUrl: string | null = null;
+      if (rfiPdfFile) {
+        const meta = await uploadProjectFile(rfiPdfFile);
+        attachmentName = meta.fileName;
+        attachmentUrl = meta.url;
+      }
+
       const res = await fetch("/api/rfis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(form),
+        body: JSON.stringify({
+          ...form,
+          attachmentName,
+          attachmentUrl,
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -123,6 +139,7 @@ export function RfisManager({
         return;
       }
       setShowCreate(false);
+      setRfiPdfFile(null);
       setForm({ ...form, title: "", question: "", markupRef: "" });
       setSelectedId(data.id);
       notify(`تم إنشاء ${data.number} بنجاح.`);
@@ -397,6 +414,18 @@ export function RfisManager({
                 <p className="mt-1.5 rounded-xl border border-slate-200 bg-white p-3.5 text-sm leading-relaxed text-slate-800">
                   {activeRfi.question}
                 </p>
+                {activeRfi.attachmentUrl && (
+                  <div className="mt-2 flex items-center gap-2">
+                    <a
+                      href={activeRfi.attachmentUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 rounded-lg bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 border border-rose-200 hover:bg-rose-100"
+                    >
+                      عرض الملف المرفق ({activeRfi.attachmentName})
+                    </a>
+                  </div>
+                )}
               </div>
 
               {/* Official Answer */}
@@ -673,6 +702,17 @@ export function RfisManager({
                     </option>
                   ))}
                 </select>
+              </div>
+              <div className="md:col-span-2">
+                <label className="mb-1 block text-xs font-bold text-rose-700">
+                  إرفاق ملف PDF مع الطلب (اختياري — يُحفظ ويعرض في الموقع)
+                </label>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={(e) => setRfiPdfFile(e.target.files?.[0] ?? null)}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
               </div>
             </div>
 

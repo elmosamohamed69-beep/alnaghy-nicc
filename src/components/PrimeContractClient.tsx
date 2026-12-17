@@ -1,8 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { FileSignature, Plus, Pencil, Trash2, CheckCircle2, X } from "lucide-react";
+import * as XLSX from "xlsx";
+import { FileSignature, Plus, Pencil, Trash2, CheckCircle2, X, Upload, FileText } from "lucide-react";
+import { uploadProjectFile } from "@/lib/upload";
 import { formatCurrency } from "@/lib/tools";
 
 interface SovLine {
@@ -18,14 +20,20 @@ interface SovLine {
 
 export function PrimeContractClient({
   lines,
+  contractFileName,
+  contractFileUrl,
   canEdit,
   canDelete,
 }: {
   lines: SovLine[];
+  contractFileName: string | null;
+  contractFileUrl: string | null;
   canEdit: boolean;
   canDelete: boolean;
 }) {
   const router = useRouter();
+  const contractInputRef = useRef<HTMLInputElement | null>(null);
+  const excelInputRef = useRef<HTMLInputElement | null>(null);
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<SovLine | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -87,6 +95,56 @@ export function PrimeContractClient({
     if (res.ok) router.refresh();
   }
 
+  async function handleContractUpload(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const meta = await uploadProjectFile(file);
+    const res = await fetch("/api/prime-contract", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        contractFileName: meta.fileName,
+        contractFileUrl: meta.url,
+      }),
+    });
+    if (res.ok) {
+      setToast(`تم رفع ملف العقد الرئيسي (${meta.fileName}) وحفظه.`);
+      setTimeout(() => setToast(null), 3500);
+      router.refresh();
+    }
+  }
+
+  async function handleExcelSovImport(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const buf = await file.arrayBuffer();
+    const wb = XLSX.read(buf, { type: "array" });
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = XLSX.utils.sheet_to_json<Record<string, unknown>>(sheet);
+    const items = rows.map((r, idx) => {
+      const vals = Object.values(r);
+      return {
+        itemCode: String(r.Code ?? r.itemCode ?? r["كود"] ?? `SOV-${String(idx + 1).padStart(2, "0")}`),
+        description: String(r.Description ?? r.description ?? r["البند"] ?? r["الوصف"] ?? vals[1] ?? `بند عقد ${idx + 1}`),
+        unit: String(r.Unit ?? r.unit ?? r["الوحدة"] ?? "مقطوعية"),
+        quantity: Number(r.Quantity ?? r.quantity ?? r["الكمية"] ?? 1) || 1,
+        unitPrice: Number(r.Rate ?? r.unitPrice ?? r["الفئة"] ?? r["السعر"] ?? 0) || 0,
+        billedPct: Number(r.Billed ?? r.billedPct ?? r["النسبة"] ?? 0) || 0,
+      };
+    });
+    if (items.length === 0) return;
+    const res = await fetch("/api/prime-contract", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ items }),
+    });
+    if (res.ok) {
+      setToast(`تم استيراد ${items.length} بند من Excel إلى العقد الرئيسي.`);
+      setTimeout(() => setToast(null), 3500);
+      router.refresh();
+    }
+  }
+
   return (
     <div className="space-y-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
@@ -100,14 +158,57 @@ export function PrimeContractClient({
           </p>
         </div>
         {canEdit && (
-          <button
-            type="button"
-            onClick={openCreate}
-            className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-slate-950 hover:bg-amber-400"
-          >
-            <Plus className="h-4 w-4" />
-            إضافة بند عقد / SOV
-          </button>
+          <div className="flex flex-wrap gap-2">
+            <input
+              ref={contractInputRef}
+              type="file"
+              accept=".pdf,.doc,.docx"
+              className="hidden"
+              onChange={handleContractUpload}
+            />
+            <input
+              ref={excelInputRef}
+              type="file"
+              accept=".xlsx,.xls,.csv"
+              className="hidden"
+              onChange={handleExcelSovImport}
+            />
+            {contractFileUrl && (
+              <a
+                href={contractFileUrl}
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-200 bg-rose-50 px-3.5 py-2 text-xs font-bold text-rose-700 hover:bg-rose-100"
+              >
+                <FileText className="h-4 w-4" />
+                فتح العقد ({contractFileName})
+              </a>
+            )}
+            <button
+              type="button"
+              onClick={() => contractInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-300 bg-white px-3.5 py-2 text-xs font-bold text-slate-800 hover:bg-slate-50"
+            >
+              <Upload className="h-4 w-4 text-amber-600" />
+              رفع ملف العقد (PDF/Word)
+            </button>
+            <button
+              type="button"
+              onClick={() => excelInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2 text-xs font-bold text-emerald-900 hover:bg-emerald-100"
+            >
+              <Upload className="h-4 w-4" />
+              استيراد بنود (Excel)
+            </button>
+            <button
+              type="button"
+              onClick={openCreate}
+              className="inline-flex items-center gap-2 rounded-xl bg-amber-500 px-4 py-2 text-xs font-bold text-slate-950 hover:bg-amber-400"
+            >
+              <Plus className="h-4 w-4" />
+              إضافة بند عقد / SOV
+            </button>
+          </div>
         )}
       </div>
 

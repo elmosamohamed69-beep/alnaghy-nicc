@@ -21,11 +21,66 @@ const patchSchema = z.object({
   actualCost: z.number().min(0).optional(),
 });
 
+const bulkSchema = z.object({
+  items: z.array(createSchema).min(1),
+});
+
 export async function POST(req: Request) {
   const gate = await requireToolPermission("budget", "STANDARD");
   if (!gate.ok) return gate.response;
 
   const body = await req.json().catch(() => null);
+  const projectId = gate.session.project.id;
+
+  // Bulk Excel BOQ import
+  if (Array.isArray(body?.items)) {
+    const parsedBulk = bulkSchema.safeParse(body);
+    if (!parsedBulk.success) {
+      return NextResponse.json({ error: "بيانات ملف المقايسة غير صالحة" }, { status: 400 });
+    }
+    for (const item of parsedBulk.data.items) {
+      const code = item.costCode.trim();
+      const master = await prisma.costCode.upsert({
+        where: { projectId_code: { projectId, code } },
+        update: { name: item.description.trim() },
+        create: {
+          projectId,
+          code,
+          division: code.split("-")[0] || "عام",
+          name: item.description.trim(),
+        },
+      });
+      await prisma.budgetLine.upsert({
+        where: { projectId_costCode: { projectId, costCode: code } },
+        update: {
+          costCodeId: master.id,
+          description: item.description.trim(),
+          originalBudget: item.originalBudget,
+          committedCost: item.committedCost,
+          actualCost: item.actualCost,
+        },
+        create: {
+          projectId,
+          costCodeId: master.id,
+          costCode: code,
+          description: item.description.trim(),
+          originalBudget: item.originalBudget,
+          committedCost: item.committedCost,
+          actualCost: item.actualCost,
+        },
+      });
+    }
+    await logAudit({
+      projectId,
+      userId: gate.session.user.id,
+      toolKey: "budget",
+      action: "CREATE",
+      entityType: "BudgetBOQ",
+      details: `استيراد ومعالجة مقايسة Excel بعدد ${parsedBulk.data.items.length} بند وتحديث أكواد التكلفة تلقائيًا.`,
+    });
+    return NextResponse.json({ count: parsedBulk.data.items.length }, { status: 201 });
+  }
+
   const parsed = createSchema.safeParse(body);
   if (!parsed.success) {
     return NextResponse.json(
@@ -33,8 +88,6 @@ export async function POST(req: Request) {
       { status: 400 }
     );
   }
-
-  const projectId = gate.session.project.id;
   const exists = await prisma.budgetLine.findUnique({
     where: { projectId_costCode: { projectId, costCode: parsed.data.costCode.trim() } },
   });
