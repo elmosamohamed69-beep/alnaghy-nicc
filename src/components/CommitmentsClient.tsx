@@ -2,7 +2,8 @@
 
 import React, { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Briefcase, Plus, Pencil, Trash2, CheckCircle2, X } from "lucide-react";
+import { Briefcase, Plus, Pencil, Trash2, CheckCircle2, X, FileText, FileSpreadsheet } from "lucide-react";
+import { uploadProjectFile } from "@/lib/upload";
 import { formatCurrency } from "@/lib/tools";
 
 interface CommitmentDto {
@@ -15,6 +16,11 @@ interface CommitmentDto {
   approvedCos: number;
   retainagePct: number;
   status: string;
+  contractFileName: string | null;
+  contractFileUrl: string | null;
+  boqFileName: string | null;
+  boqFileUrl: string | null;
+  boqSummary: string | null;
 }
 
 export function CommitmentsClient({
@@ -29,6 +35,9 @@ export function CommitmentsClient({
   const router = useRouter();
   const [showModal, setShowModal] = useState(false);
   const [editing, setEditing] = useState<CommitmentDto | null>(null);
+  const [contractFile, setContractFile] = useState<File | null>(null);
+  const [boqFile, setBoqFile] = useState<File | null>(null);
+  const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
 
   const [form, setForm] = useState({
@@ -39,10 +48,13 @@ export function CommitmentsClient({
     originalValue: 0,
     retainagePct: 10,
     status: "ACTIVE",
+    boqSummary: "",
   });
 
   function openCreate() {
     setEditing(null);
+    setContractFile(null);
+    setBoqFile(null);
     setForm({
       number: `SC-00${rows.length + 1}`,
       vendorName: "",
@@ -51,12 +63,15 @@ export function CommitmentsClient({
       originalValue: 0,
       retainagePct: 10,
       status: "ACTIVE",
+      boqSummary: "",
     });
     setShowModal(true);
   }
 
   function openEdit(row: CommitmentDto) {
     setEditing(row);
+    setContractFile(null);
+    setBoqFile(null);
     setForm({
       number: row.number,
       vendorName: row.vendorName,
@@ -65,24 +80,54 @@ export function CommitmentsClient({
       originalValue: row.originalValue,
       retainagePct: row.retainagePct,
       status: row.status,
+      boqSummary: row.boqSummary ?? "",
     });
     setShowModal(true);
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const res = await fetch("/api/commitments", {
-      method: editing ? "PATCH" : "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(editing ? { id: editing.id, ...form } : form),
-    });
-    if (res.ok) {
-      setShowModal(false);
-      setToast(
-        editing ? "تم تحديث عقد مقاول الباطن." : "تمت إضافة عقد مقاول الباطن بنجاح."
-      );
-      setTimeout(() => setToast(null), 3500);
-      router.refresh();
+    setBusy(true);
+    try {
+      let contractFileName = editing?.contractFileName ?? null;
+      let contractFileUrl = editing?.contractFileUrl ?? null;
+      let boqFileName = editing?.boqFileName ?? null;
+      let boqFileUrl = editing?.boqFileUrl ?? null;
+
+      if (contractFile) {
+        const meta = await uploadProjectFile(contractFile);
+        contractFileName = meta.fileName;
+        contractFileUrl = meta.url;
+      }
+      if (boqFile) {
+        const meta = await uploadProjectFile(boqFile);
+        boqFileName = meta.fileName;
+        boqFileUrl = meta.url;
+      }
+
+      const payload = {
+        ...form,
+        contractFileName,
+        contractFileUrl,
+        boqFileName,
+        boqFileUrl,
+      };
+
+      const res = await fetch("/api/commitments", {
+        method: editing ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editing ? { id: editing.id, ...payload } : payload),
+      });
+      if (res.ok) {
+        setShowModal(false);
+        setToast(
+          editing ? "تم تحديث عقد مقاول الباطن." : "تمت إضافة عقد مقاول الباطن والمرفقات بنجاح."
+        );
+        setTimeout(() => setToast(null), 3500);
+        router.refresh();
+      }
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -144,6 +189,7 @@ export function CommitmentsClient({
                 <th className="px-4 py-3">المقاول / المورد</th>
                 <th className="px-4 py-3">التخصص</th>
                 <th className="px-4 py-3">Cost Code</th>
+                <th className="px-4 py-3">ملفات العقد والمقايسة</th>
                 <th className="px-4 py-3">القيمة</th>
                 <th className="px-4 py-3">الاستقطاع</th>
                 <th className="px-4 py-3">الحالة</th>
@@ -164,6 +210,34 @@ export function CommitmentsClient({
                   </td>
                   <td className="px-4 py-3 font-mono text-xs text-slate-700">
                     {r.costCode}
+                  </td>
+                  <td className="px-4 py-3">
+                    <div className="flex flex-wrap gap-1.5 text-[11px]">
+                      {r.contractFileUrl ? (
+                        <a
+                          href={r.contractFileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded bg-rose-50 px-2 py-0.5 font-bold text-rose-700 border border-rose-200 hover:bg-rose-100"
+                        >
+                          <FileText className="h-3 w-3" />
+                          العقد PDF
+                        </a>
+                      ) : (
+                        <span className="text-slate-400">بدون عقد</span>
+                      )}
+                      {r.boqFileUrl && (
+                        <a
+                          href={r.boqFileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded bg-emerald-50 px-2 py-0.5 font-bold text-emerald-700 border border-emerald-200 hover:bg-emerald-100"
+                        >
+                          <FileSpreadsheet className="h-3 w-3" />
+                          المقايسة
+                        </a>
+                      )}
+                    </div>
                   </td>
                   <td className="px-4 py-3 font-mono text-xs font-bold">
                     {formatCurrency(r.originalValue + r.approvedCos)}
@@ -292,6 +366,40 @@ export function CommitmentsClient({
                   className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs font-mono"
                 />
               </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-rose-700">
+                  ملف العقد (PDF)
+                </label>
+                <input
+                  type="file"
+                  accept=".pdf,application/pdf"
+                  onChange={(e) => setContractFile(e.target.files?.[0] ?? null)}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-[11px]"
+                />
+              </div>
+              <div>
+                <label className="mb-1 block text-xs font-bold text-emerald-700">
+                  مقايسة البنود (PDF / Excel)
+                </label>
+                <input
+                  type="file"
+                  accept=".pdf,.xlsx,.xls,.csv"
+                  onChange={(e) => setBoqFile(e.target.files?.[0] ?? null)}
+                  className="w-full rounded-lg border border-slate-300 px-2 py-1.5 text-[11px]"
+                />
+              </div>
+              <div className="col-span-2">
+                <label className="mb-1 block text-xs font-bold">
+                  ملخص بنود المقايسة / نطاق العقد
+                </label>
+                <textarea
+                  rows={2}
+                  placeholder="تفاصيل البنود والكميات المتفق عليها مع مقاول الباطن..."
+                  value={form.boqSummary}
+                  onChange={(e) => setForm({ ...form, boqSummary: e.target.value })}
+                  className="w-full rounded-lg border border-slate-300 px-3 py-2 text-xs"
+                />
+              </div>
             </div>
             <div className="flex justify-end gap-2">
               <button
@@ -303,9 +411,10 @@ export function CommitmentsClient({
               </button>
               <button
                 type="submit"
+                disabled={busy}
                 className="rounded-lg bg-slate-900 px-5 py-2 text-xs font-bold text-white"
               >
-                حفظ العقد
+                {busy ? "جارٍ الحفظ..." : "حفظ العقد"}
               </button>
             </div>
           </form>

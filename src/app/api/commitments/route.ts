@@ -11,6 +11,11 @@ const createSchema = z.object({
   costCode: z.string().min(2, "كود التكلفة مطلوب"),
   originalValue: z.number().min(0),
   retainagePct: z.number().min(0).max(30).default(10),
+  contractFileName: z.string().optional().nullable(),
+  contractFileUrl: z.string().optional().nullable(),
+  boqFileName: z.string().optional().nullable(),
+  boqFileUrl: z.string().optional().nullable(),
+  boqSummary: z.string().optional().nullable(),
 });
 
 const patchSchema = z.object({
@@ -22,6 +27,11 @@ const patchSchema = z.object({
   approvedCos: z.number().min(0).optional(),
   retainagePct: z.number().min(0).max(30).optional(),
   status: z.enum(["ACTIVE", "CLOSED"]).optional(),
+  contractFileName: z.string().optional().nullable(),
+  contractFileUrl: z.string().optional().nullable(),
+  boqFileName: z.string().optional().nullable(),
+  boqFileUrl: z.string().optional().nullable(),
+  boqSummary: z.string().optional().nullable(),
 });
 
 export async function POST(req: Request) {

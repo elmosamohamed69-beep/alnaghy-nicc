@@ -589,18 +589,23 @@ model PrimeContractLine {
 }
 
 model Commitment {
-  id            String  @id @default(cuid())
-  projectId     String
-  companyId     String?
-  costCodeId    String?
-  number        String
-  vendorName    String
-  specialty     String
-  costCode      String
-  originalValue Float
-  approvedCos   Float   @default(0)
-  retainagePct  Float   @default(10)
-  status        String  @default("ACTIVE")
+  id               String  @id @default(cuid())
+  projectId        String
+  companyId        String?
+  costCodeId       String?
+  number           String
+  vendorName       String
+  specialty        String
+  costCode         String
+  originalValue    Float
+  approvedCos      Float   @default(0)
+  retainagePct     Float   @default(10)
+  status           String  @default("ACTIVE")
+  contractFileName String?
+  contractFileUrl  String?
+  boqFileName      String?
+  boqFileUrl       String?
+  boqSummary       String?
 
   project         Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
   company         Company?         @relation(fields: [companyId], references: [id], onDelete: SetNull)
