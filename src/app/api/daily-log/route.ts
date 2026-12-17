@@ -53,8 +53,15 @@ export async function PATCH(req: Request) {
   const { id } = await req.json().catch(() => ({}));
   if (!id) return NextResponse.json({ error: "المعرّف مطلوب" }, { status: 400 });
 
+  const existing = await prisma.dailyLog.findFirst({
+    where: { id, projectId: gate.session.project.id },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "السجل غير موجود في هذا المشروع" }, { status: 404 });
+  }
+
   const updated = await prisma.dailyLog.update({
-    where: { id },
+    where: { id: existing.id },
     data: {
       status: "SIGNED_CLOSED",
       signedByName: gate.session.user.name,

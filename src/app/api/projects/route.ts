@@ -12,12 +12,34 @@ const createProjectSchema = z.object({
   startDate: z.string().min(1, "تاريخ البداية مطلوب"),
   endDate: z.string().min(1, "تاريخ النهاية مطلوب"),
   description: z.string().optional(),
+  organizationId: z.string().optional(),
 });
 
 export async function GET() {
+  const session = await getSessionContext();
+  if (!session) {
+    return NextResponse.json({ error: "يجب تسجيل الدخول أولاً" }, { status: 401 });
+  }
+
   const projects = await prisma.project.findMany({
+    where: session.user.isSystemAdmin
+      ? undefined
+      : {
+          OR: [
+            { companies: { some: { id: session.user.company.id } } },
+            {
+              permissions: {
+                some: {
+                  userId: session.user.id,
+                  level: { not: "NONE" },
+                },
+              },
+            },
+          ],
+        },
     orderBy: { createdAt: "asc" },
     include: {
+      organization: { select: { id: true, name: true, plan: true, status: true } },
       _count: { select: { companies: true, auditLogs: true } },
     },
   });
@@ -51,8 +73,25 @@ export async function POST(req: Request) {
     );
   }
 
+  const orgId = data.organizationId || session.project.organization?.id || null;
+  if (orgId) {
+    const org = await prisma.organization.findUnique({
+      where: { id: orgId },
+      include: { _count: { select: { projects: true } } },
+    });
+    if (org && org._count.projects >= org.maxProjects) {
+      return NextResponse.json(
+        {
+          error: `تم الوصول للحد الأقصى للمشاريع في باقة "${org.name}" (${org.maxProjects} مشاريع). يرجى ترقية الباقة.`,
+        },
+        { status: 403 }
+      );
+    }
+  }
+
   const project = await prisma.project.create({
     data: {
+      organizationId: orgId,
       name: data.name,
       code: data.code,
       address: data.address,

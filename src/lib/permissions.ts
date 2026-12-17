@@ -17,6 +17,17 @@ export interface SessionContext {
     startDate: Date;
     endDate: Date;
     description: string | null;
+    organization: {
+      id: string;
+      name: string;
+      plan: string;
+      status: string;
+      maxProjects: number;
+      maxUsers: number;
+      maxStorageMb: number;
+      expiresAt: Date | null;
+      isBlocked: boolean;
+    } | null;
   };
   user: {
     id: string;
@@ -35,45 +46,60 @@ export interface SessionContext {
 }
 
 /**
- * Resolve active project & active user from cookies (falling back to the first
- * project & system admin user for instant zero-friction local testing).
+ * Resolve active project & active user strictly from signed session cookies.
+ * Returns null if unauthenticated, cookie signature is invalid, or user is inactive.
  */
 export async function getSessionContext(): Promise<SessionContext | null> {
   const cookieStore = await cookies();
   const projectIdCookie = cookieStore.get(ACTIVE_PROJECT_COOKIE)?.value;
   const rawUserCookie = cookieStore.get(ACTIVE_USER_COOKIE)?.value;
-  const userIdCookie = verifySessionValue(rawUserCookie) ?? rawUserCookie;
+  const userIdCookie = verifySessionValue(rawUserCookie);
+  if (!userIdCookie) return null;
+
+  const user = await prisma.user.findUnique({
+    where: { id: userIdCookie },
+    include: { company: true },
+  });
+  if (!user || !user.isActive) return null;
 
   let project = projectIdCookie
-    ? await prisma.project.findUnique({ where: { id: projectIdCookie } })
+    ? await prisma.project.findUnique({
+        where: { id: projectIdCookie },
+        include: { organization: true },
+      })
     : null;
   if (!project) {
-    project = await prisma.project.findFirst({ orderBy: { createdAt: "asc" } });
+    project = await prisma.project.findUnique({
+      where: { id: user.company.projectId },
+      include: { organization: true },
+    });
+  }
+  if (!project) {
+    project = await prisma.project.findFirst({
+      include: { organization: true },
+      orderBy: { createdAt: "asc" },
+    });
   }
   if (!project) return null;
 
-  let user = userIdCookie
-    ? await prisma.user.findUnique({
-        where: { id: userIdCookie },
-        include: { company: true },
-      })
-    : null;
-  if (!user) {
-    user = await prisma.user.findFirst({
-      where: { isSystemAdmin: true },
-      include: { company: true },
-      orderBy: { createdAt: "asc" },
-    });
-  }
-  if (!user) {
-    user = await prisma.user.findFirst({
-      include: { company: true },
-      orderBy: { createdAt: "asc" },
-    });
-  }
-  if (!user) return null;
-
   const permissions = await getUserPermissionMap(project.id, user.id, user.isSystemAdmin);
+
+  const org = project.organization
+    ? {
+        id: project.organization.id,
+        name: project.organization.name,
+        plan: project.organization.plan,
+        status: project.organization.status,
+        maxProjects: project.organization.maxProjects,
+        maxUsers: project.organization.maxUsers,
+        maxStorageMb: project.organization.maxStorageMb,
+        expiresAt: project.organization.expiresAt,
+        isBlocked:
+          project.organization.status !== "ACTIVE" ||
+          (project.organization.expiresAt !== null &&
+            project.organization.expiresAt.getTime() < Date.now()),
+      }
+    : null;
 
   return {
     project: {
@@ -85,6 +111,7 @@ export async function getSessionContext(): Promise<SessionContext | null> {
       startDate: project.startDate,
       endDate: project.endDate,
       description: project.description,
+      organization: org,
     },
     user: {
       id: user.id,
@@ -154,8 +181,21 @@ export async function requireToolPermission(
     return {
       ok: false,
       response: NextResponse.json(
-        { error: "لا يوجد مشروع أو مستخدم نشط." },
+        { error: "يجب تسجيل الدخول أولاً." },
         { status: 401 }
+      ),
+    };
+  }
+
+  if (session.project.organization?.isBlocked && !session.user.isSystemAdmin) {
+    return {
+      ok: false,
+      response: NextResponse.json(
+        {
+          error:
+            "تم تعليق أو انتهاء اشتراك المؤسسة الخاصة بهذا المشروع. يرجى التواصل مع مدير النظام لتجديد الباقة.",
+        },
+        { status: 403 }
       ),
     };
   }

@@ -92,8 +92,18 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
   }
 
+  const existingItem = await prisma.inspectionItem.findFirst({
+    where: {
+      id: parsed.data.itemId,
+      inspection: { projectId: gate.session.project.id },
+    },
+  });
+  if (!existingItem) {
+    return NextResponse.json({ error: "البند غير موجود في هذا المشروع" }, { status: 404 });
+  }
+
   const item = await prisma.inspectionItem.update({
-    where: { id: parsed.data.itemId },
+    where: { id: existingItem.id },
     data: {
       result: parsed.data.result,
       ...(parsed.data.note !== undefined ? { note: parsed.data.note } : {}),

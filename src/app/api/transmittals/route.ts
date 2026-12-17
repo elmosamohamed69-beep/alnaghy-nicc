@@ -59,8 +59,15 @@ export async function PATCH(req: Request) {
     return NextResponse.json({ error: "بيانات غير صالحة" }, { status: 400 });
   }
 
+  const existing = await prisma.transmittal.findFirst({
+    where: { id, projectId: gate.session.project.id },
+  });
+  if (!existing) {
+    return NextResponse.json({ error: "المراسلة غير موجودة في هذا المشروع" }, { status: 404 });
+  }
+
   const updated = await prisma.transmittal.update({
-    where: { id },
+    where: { id: existing.id },
     data: { status },
   });
   return NextResponse.json(updated);

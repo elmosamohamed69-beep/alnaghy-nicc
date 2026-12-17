@@ -10,6 +10,13 @@ export async function POST(req: Request) {
     return NextResponse.json({ error: "يجب تسجيل الدخول أولًا" }, { status: 401 });
   }
 
+  if (session.project.organization?.isBlocked && !session.user.isSystemAdmin) {
+    return NextResponse.json(
+      { error: "تم تعليق اشتراك المؤسسة — لا يمكن رفع ملفات حالياً" },
+      { status: 403 }
+    );
+  }
+
   const formData = await req.formData().catch(() => null);
   const file = formData?.get("file");
   if (!file || !(file instanceof File)) {
@@ -21,6 +28,25 @@ export async function POST(req: Request) {
       { error: "حجم الملف يتجاوز الحد المسموح (15 ميجابايت)" },
       { status: 400 }
     );
+  }
+
+  if (session.project.organization) {
+    const agg = await prisma.storedFile.aggregate({
+      where: {
+        project: { organizationId: session.project.organization.id },
+      },
+      _sum: { size: true },
+    });
+    const usedBytes = agg._sum.size ?? 0;
+    const limitBytes = session.project.organization.maxStorageMb * 1024 * 1024;
+    if (usedBytes + file.size > limitBytes) {
+      return NextResponse.json(
+        {
+          error: `تم استهلاك مساحة التخزين المتاحة للباقة (${session.project.organization.maxStorageMb} ميجابايت).`,
+        },
+        { status: 403 }
+      );
+    }
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());

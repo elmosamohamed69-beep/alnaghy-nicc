@@ -30,14 +30,13 @@ export async function POST(req: Request) {
   }
 
   const current = await getSessionContext();
+  if (!current) {
+    return NextResponse.json({ error: "يجب تسجيل الدخول أولاً" }, { status: 401 });
+  }
   const cookieStore = await cookies();
 
   if (parsed.data.userId) {
-    // Only allow impersonating other roles if system admin or in local dev mode
-    if (
-      process.env.NODE_ENV === "production" &&
-      !current?.user.isSystemAdmin
-    ) {
+    if (!current.user.isSystemAdmin) {
       return NextResponse.json(
         { error: "تبديل المستخدم متاح لمدير النظام فقط" },
         { status: 403 }
@@ -46,8 +45,8 @@ export async function POST(req: Request) {
     const user = await prisma.user.findUnique({
       where: { id: parsed.data.userId },
     });
-    if (!user) {
-      return NextResponse.json({ error: "المستخدم غير موجود" }, { status: 404 });
+    if (!user || !user.isActive) {
+      return NextResponse.json({ error: "المستخدم غير موجود أو موقوف" }, { status: 404 });
     }
     cookieStore.set(ACTIVE_USER_COOKIE, signSessionValue(user.id), {
       httpOnly: true,

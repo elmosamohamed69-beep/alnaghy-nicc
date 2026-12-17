@@ -74,8 +74,18 @@ export async function PATCH(req: Request) {
   const { itemId, done } = await req.json().catch(() => ({}));
   if (!itemId) return NextResponse.json({ error: "المعرّف مطلوب" }, { status: 400 });
 
+  const existingItem = await prisma.meetingActionItem.findFirst({
+    where: {
+      id: itemId,
+      meeting: { projectId: gate.session.project.id },
+    },
+  });
+  if (!existingItem) {
+    return NextResponse.json({ error: "البند غير موجود في هذا المشروع" }, { status: 404 });
+  }
+
   const updated = await prisma.meetingActionItem.update({
-    where: { id: itemId },
+    where: { id: existingItem.id },
     data: { done: Boolean(done) },
   });
 

@@ -28,22 +28,41 @@ export default async function RootLayout({
   children: React.ReactNode;
 }) {
   const session = await getSessionContext();
-  const projects = await prisma.project.findMany({
-    select: { id: true, name: true, code: true },
-    orderBy: { createdAt: "asc" },
-  });
-  const users = session
-    ? await prisma.user.findMany({
-        select: {
-          id: true,
-          name: true,
-          roleTitle: true,
-          isSystemAdmin: true,
-          company: { select: { name: true, type: true } },
-        },
+  const projects = session
+    ? await prisma.project.findMany({
+        where: session.user.isSystemAdmin
+          ? undefined
+          : {
+              OR: [
+                { companies: { some: { id: session.user.company.id } } },
+                {
+                  permissions: {
+                    some: {
+                      userId: session.user.id,
+                      level: { not: "NONE" },
+                    },
+                  },
+                },
+              ],
+            },
+        select: { id: true, name: true, code: true },
         orderBy: { createdAt: "asc" },
       })
     : [];
+  const users =
+    session && session.user.isSystemAdmin && process.env.NODE_ENV !== "production"
+      ? await prisma.user.findMany({
+          where: { isActive: true },
+          select: {
+            id: true,
+            name: true,
+            roleTitle: true,
+            isSystemAdmin: true,
+            company: { select: { name: true, type: true } },
+          },
+          orderBy: { createdAt: "asc" },
+        })
+      : [];
 
   return (
     <html lang="ar" dir="rtl" className={cairo.variable}>

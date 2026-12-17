@@ -9,22 +9,42 @@ datasource db {
 }
 
 // ============================================================
-// Phase 1: Core Platform (Project + Directory + Granular RBAC)
+// Phase 1: Core Platform (Organization + Project + Directory + Granular RBAC)
 // ============================================================
 
+model Organization {
+  id           String    @id @default(cuid())
+  name         String
+  slug         String    @unique
+  plan         String    @default("PRO") // TRIAL | PRO | ENTERPRISE
+  status       String    @default("ACTIVE") // ACTIVE | SUSPENDED | EXPIRED
+  maxProjects  Int       @default(5)
+  maxUsers     Int       @default(25)
+  maxStorageMb Int       @default(1024)
+  expiresAt    DateTime?
+  notes        String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  projects Project[]
+}
+
 model Project {
-  id          String   @id @default(cuid())
-  name        String
-  code        String   @unique
-  address     String
-  status      String   @default("ACTIVE") // PLANNING | ACTIVE | ON_HOLD | CLOSED
+  id               String   @id @default(cuid())
+  organizationId   String?
+  name             String
+  code             String   @unique
+  address          String
+  status           String   @default("ACTIVE") // PLANNING | ACTIVE | ON_HOLD | CLOSED
   startDate        DateTime
   endDate          DateTime
   description      String?
   contractFileName String?
   contractFileUrl  String?
   createdAt        DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  updatedAt        DateTime @updatedAt
+
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: SetNull)
 
   companies          Company[]
   permissions        ToolPermission[]
@@ -446,6 +466,7 @@ model Photo {
   title       String
   location    String
   drawingRef  String?
+  imageUrl    String?
   takenAt     DateTime @default(now())
   accentColor String   @default("#0ea5e9")
 

@@ -6,7 +6,7 @@ import { Lock, Mail, AlertCircle, LogIn } from "lucide-react";
 
 export default function LoginPage() {
   const router = useRouter();
-  const [email, setEmail] = useState("mahmoud.elemam@alnaghy-nicc.example");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -97,14 +97,6 @@ export default function LoginPage() {
             {busy ? "جارٍ الدخول..." : "تسجيل الدخول"}
           </button>
         </form>
-
-        <div className="mt-6 rounded-xl border border-[#F39200]/30 bg-amber-50/70 p-3.5 text-[11px] text-[#0B314A] space-y-1">
-          <div className="font-bold">حساب مدير النظام (المهندس محمود الامام):</div>
-          <div className="font-mono">mahmoud.elemam@alnaghy-nicc.example</div>
-          <div>
-            كلمة المرور المبدئية: <strong className="font-mono">123456</strong>
-          </div>
-        </div>
       </div>
     </div>
   );

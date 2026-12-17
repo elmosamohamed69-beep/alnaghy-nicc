@@ -465,6 +465,9 @@ export function DrawingViewer({
     drawing.revisions[1]?.id ?? ""
   );
   const [overlayOpacity, setOverlayOpacity] = useState(0.6);
+  const [viewMode, setViewMode] = useState<"PDF" | "BLUEPRINT">(
+    drawing.revisions[0]?.fileUrl ? "PDF" : "BLUEPRINT"
+  );
 
   const [toast, setToast] = useState<string | null>(null);
 
@@ -802,7 +805,64 @@ export function DrawingViewer({
       <div className="grid grid-cols-1 gap-5 xl:grid-cols-4">
         {/* Drawing Canvas */}
         <div className="xl:col-span-3 space-y-3">
-          {markupTool !== "NONE" && (
+          {activeRev.fileUrl && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2">
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setViewMode("PDF")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    viewMode === "PDF"
+                      ? "bg-[#0B314A] text-white"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  عرض ملف الـ PDF المرفوع ({activeRev.fileName})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setViewMode("BLUEPRINT")}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                    viewMode === "BLUEPRINT"
+                      ? "bg-[#F39200] text-[#0B314A]"
+                      : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+                  }`}
+                >
+                  لوحة الـ Markup والمقارنة التفاعلية
+                </button>
+              </div>
+              <div className="flex items-center gap-2 text-xs">
+                <a
+                  href={activeRev.fileUrl}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="rounded-lg border border-slate-200 px-2.5 py-1 font-bold text-slate-700 hover:bg-slate-50"
+                >
+                  فتح PDF في نافذة جديدة
+                </a>
+                {activeRev.dwgFileUrl && (
+                  <a
+                    href={`${activeRev.dwgFileUrl}?download=1`}
+                    className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-1 font-bold text-amber-900 hover:bg-amber-100"
+                  >
+                    تنزيل DWG ({activeRev.dwgFileName || "ملف أوتوكاد"})
+                  </a>
+                )}
+              </div>
+            </div>
+          )}
+
+          {viewMode === "PDF" && activeRev.fileUrl ? (
+            <div className="overflow-hidden rounded-2xl border border-slate-300 bg-slate-900 shadow-sm">
+              <iframe
+                src={activeRev.fileUrl}
+                title={activeRev.fileName}
+                className="h-[640px] w-full bg-white"
+              />
+            </div>
+          ) : (
+            <>
+              {markupTool !== "NONE" && (
             <div className="rounded-lg bg-slate-900 px-3 py-2 text-xs font-semibold text-amber-300">
               اضغط في أي مكان على اللوحة لوضع{" "}
               {markupTool === "CLOUD" ? "سحابة Cloud" : "دبوس Pin"} وإرفاق ملاحظة.
@@ -921,6 +981,8 @@ export function DrawingViewer({
               />
             )}
           </div>
+            </>
+          )}
 
           {/* Pending Markup Creation Form */}
           {pendingPoint && (
