@@ -21,13 +21,24 @@ export default function LoginPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
-      const data = await res.json();
+      const rawText = await res.text();
+      let data: { error?: string } = {};
+      try {
+        data = rawText ? JSON.parse(rawText) : {};
+      } catch {
+        data = {};
+      }
       if (!res.ok) {
-        setError(data.error || "تعذر تسجيل الدخول");
+        setError(
+          data.error ||
+            "تعذر الاتصال بالخادم أو قاعدة البيانات حالياً. يرجى المحاولة بعد قليل."
+        );
         return;
       }
       router.push("/");
       router.refresh();
+    } catch {
+      setError("حدث خطأ في الاتصال بالشبكة");
     } finally {
       setBusy(false);
     }
